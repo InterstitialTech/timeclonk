@@ -828,7 +828,9 @@ pub fn udpate10(dbfile: &Path) -> Result<(), orgauth::error::Error> {
 
 pub fn udpate11(dbfile: &Path) -> Result<(), orgauth::error::Error> {
   // db connection without foreign key checking.
-  let conn = Connection::open(dbfile)?;
+  let mut conn = Connection::open(dbfile)?;
+  let tx = conn.transaction()?;
+
   let mut m1 = Migration::new();
 
   // temp table to hold data while we make a new table.
@@ -868,7 +870,7 @@ pub fn udpate11(dbfile: &Path) -> Result<(), orgauth::error::Error> {
     t.add_column(
       "creator",
       types::foreign(
-        "user",
+        "orgauth_user",
         "id",
         types::ReferentialAction::Restrict,
         types::ReferentialAction::Restrict,
@@ -881,10 +883,10 @@ pub fn udpate11(dbfile: &Path) -> Result<(), orgauth::error::Error> {
     );
   });
 
-  conn.execute_batch(m1.make::<Sqlite>().as_str())?;
+  tx.execute_batch(m1.make::<Sqlite>().as_str())?;
 
   // copy everything from current table..
-  conn.execute(
+  tx.execute(
     "insert into temppayentry ( id, project, user, description, duration, paymentdate, createdate, changeddate, creator )
      select  id, project, user, description, duration, paymentdate, createdate, changeddate, creator  from payentry",
     params![],
@@ -944,17 +946,17 @@ pub fn udpate11(dbfile: &Path) -> Result<(), orgauth::error::Error> {
   });
 
   // add 'rate' to timeentry.
-  conn.execute_batch(m2.make::<Sqlite>().as_str())?;
+  tx.execute_batch(m2.make::<Sqlite>().as_str())?;
 
   // copy everything from the temp table.
-  conn.execute(
+  tx.execute(
     "insert into payentry ( id, project, user, description, duration, type, paymentdate, createdate, changeddate, creator )
      select  id, project, user, description, duration, 1, paymentdate, createdate, changeddate, creator  from temppayentry",
     params![],
   )?;
 
   // also create invoice records for all payments.
-  conn.execute(
+  tx.execute(
     "insert into payentry ( project, user, description, duration, type, paymentdate, createdate, changeddate, creator )
      select  project, user, description, duration, 0, paymentdate - 1, createdate, changeddate, creator  from temppayentry",
     params![],
@@ -964,14 +966,17 @@ pub fn udpate11(dbfile: &Path) -> Result<(), orgauth::error::Error> {
   // drop temp table..
   m3.drop_table("temppayentry");
 
-  conn.execute_batch(m3.make::<Sqlite>().as_str())?;
+  tx.execute_batch(m3.make::<Sqlite>().as_str())?;
+
+  tx.commit()?;
 
   Ok(())
 }
 
 pub fn udpate12(dbfile: &Path) -> Result<(), orgauth::error::Error> {
   // db connection without foreign key checking.
-  let conn = Connection::open(dbfile)?;
+  let mut conn = Connection::open(dbfile)?;
+  let tx = conn.transaction()?;
   let mut m1 = Migration::new();
 
   // add 'rate' to timeentry.
@@ -992,10 +997,10 @@ pub fn udpate12(dbfile: &Path) -> Result<(), orgauth::error::Error> {
     t.add_column("changeddate", types::integer().nullable(false));
   });
 
-  conn.execute_batch(m1.make::<Sqlite>().as_str())?;
+  tx.execute_batch(m1.make::<Sqlite>().as_str())?;
 
   // copy everything from current table..
-  conn.execute(
+  tx.execute(
     "insert into projecttemp (  id, name, description, public, rate, currency, createdate, changeddate)
      select id, name, description, public, rate, currency, createdate, changeddate from project ",
     params![],
@@ -1028,15 +1033,16 @@ pub fn udpate12(dbfile: &Path) -> Result<(), orgauth::error::Error> {
     t.add_column("changeddate", types::integer().nullable(false));
   });
 
-  conn.execute_batch(m2.make::<Sqlite>().as_str())?;
+  tx.execute_batch(m2.make::<Sqlite>().as_str())?;
 
   // copy everything from current table..
-  conn.execute(
+  tx.execute(
     "insert into project (id, name, description, public, rate, currency, invoice_id_template ,invoice_seq, payer, payee, generic_task, createdate, changeddate)
      select id, name, description, public, rate, currency, '', 0, '', '', '', createdate, changeddate from projecttemp ",
     params![],
   )?;
 
+  tx.commit()?;
   Ok(())
 }
 
