@@ -108,7 +108,6 @@ type State
     | ShowUrl ShowUrl.Model DataUtil.LoginData
     | ShowMessage ShowMessage.Model DataUtil.LoginData (Maybe State)
     | PubShowMessage ShowMessage.Model (Maybe State)
-    | LoginShowMessage ShowMessage.Model DataUtil.LoginData Url
     | PrintInvoiceDialog PI.GDModel State
     | SelectUserDialog (SS.GDModel TP.User) State
     | SelectRoleDialog (SS.GDModel ( UserId, TP.Role )) State
@@ -156,6 +155,7 @@ type alias Model =
     , pageincrement : Int
     , stylePalette : TcCommon.StylePalette
     , adminSettings : AdminSettings
+    , initialUrl : Url
     }
 
 
@@ -461,9 +461,6 @@ showState state =
         PubShowMessage _ _ ->
             "PubShowMessage"
 
-        LoginShowMessage _ _ _ ->
-            "LoginShowMessage"
-
         Wait _ _ ->
             "Wait"
 
@@ -537,9 +534,6 @@ viewState size state model =
             E.map ShowMessageMsg <| ShowMessage.view em
 
         PubShowMessage em _ ->
-            E.map ShowMessageMsg <| ShowMessage.view em
-
-        LoginShowMessage em _ _ ->
             E.map ShowMessageMsg <| ShowMessage.view em
 
         UserSettings em _ _ ->
@@ -619,9 +613,6 @@ stateLogin state =
             Just login
 
         PubShowMessage _ _ ->
-            Nothing
-
-        LoginShowMessage _ _ _ ->
             Nothing
 
         Wait wstate _ ->
@@ -1246,6 +1237,17 @@ actualupdate msg model =
                             -- TODO: something else?
                             ( { model | state = initLoginState model }, Cmd.none )
 
+                        TP.TrError tce ->
+                            case tce of
+                                TP.TeNotLoggedIn ->
+                                    ( { model | state = initLoginState model }, Cmd.none )
+
+                                TP.TeInvalidLogin ->
+                                    ( { model | state = initLoginState model }, Cmd.none )
+
+                                TP.TeOther s ->
+                                    ( displayMessageDialog model <| s, Cmd.none )
+
                         _ ->
                             ( unexpectedMsg model msg
                             , Cmd.none
@@ -1320,31 +1322,22 @@ actualupdate msg model =
                                                 Nothing
                                     }
                             in
-                            case state of
-                                LoginShowMessage _ li url ->
-                                    let
-                                        ( m, cmd ) =
-                                            parseUrl url
-                                                |> Maybe.andThen
-                                                    (\s ->
-                                                        case s of
-                                                            Top ->
-                                                                Nothing
+                            parseUrl model.initialUrl
+                                |> Maybe.andThen
+                                    (\s ->
+                                        case s of
+                                            Top ->
+                                                Nothing
 
-                                                            _ ->
-                                                                Just s
-                                                    )
-                                                |> Maybe.map
-                                                    (routeState
-                                                        lgmod
-                                                    )
-                                                |> Maybe.map (\( st, cm ) -> ( { model | state = st }, cm ))
-                                                |> Maybe.withDefault (initialPage lgmod)
-                                    in
-                                    ( m, cmd )
+                                            LoginR ->
+                                                Nothing
 
-                                _ ->
-                                    initialPage lgmod
+                                            _ ->
+                                                Just s
+                                    )
+                                |> Maybe.map (routeState lgmod)
+                                |> Maybe.map (\( st, cm ) -> ( { model | state = st }, cm ))
+                                |> Maybe.withDefault (initialPage lgmod)
 
                         OD.UrpLoggedOut ->
                             ( model, Cmd.none )
@@ -2363,6 +2356,7 @@ init flags url key zone fontsize saveonclonk pageincrement =
             , pageincrement = pageincrement
             , stylePalette = { defaultSpacing = 10 }
             , adminSettings = adminSettings
+            , initialUrl = url
             }
 
         setkeys =
